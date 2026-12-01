@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Android 15 Material You monochrome silhouette (centered inside 66dp safe zone) -->
+    <!-- Top-left petal -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M34,34 C34,29.5 37.5,26 42,26 L54,26 C47,33 43,41 43,50 C37.5,47 34,41 34,34 Z" />
+    <!-- Top-right petal -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M74,34 C78.5,34 82,37.5 82,42 L82,54 C75,47 67,43 58,43 C61,37.5 67,34 74,34 Z" />
+    <!-- Bottom-right petal -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M74,74 C74,78.5 70.5,82 66,82 L54,82 C61,75 65,67 65,58 C70.5,61 74,67 74,74 Z" />
+    <!-- Bottom-left petal -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M34,74 C29.5,74 26,70.5 26,66 L26,54 C33,61 41,65 50,65 C47,70.5 41,74 34,74 Z" />
+    <!-- Center aperture ring -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,47 A7,7 0 1,1 53.99,47 Z" />
+</vector>

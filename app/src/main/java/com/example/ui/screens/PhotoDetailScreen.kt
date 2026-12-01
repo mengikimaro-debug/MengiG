@@ -42,12 +42,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -80,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.PhotoStorageHelper
+import com.example.data.WallpaperTarget
 import com.example.model.GalleryItem
 import com.example.ui.components.LocalMediaImage
 import kotlinx.coroutines.delay
@@ -96,6 +99,7 @@ fun PhotoDetailScreen(
     onToggleFavorite: () -> Unit,
     onRenameAndMove: (newTitle: String, newAlbum: String) -> Unit,
     onMoveToTrash: () -> Unit,
+    onSetWallpaper: (WallpaperTarget) -> Unit = {},
     onRestoreFromTrash: () -> Unit = {},
     onDeletePermanently: () -> Unit = {}
 ) {
@@ -106,6 +110,7 @@ fun PhotoDetailScreen(
     var showInfoPanel by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showEditDetailsDialog by remember { mutableStateOf(false) }
+    var showWallpaperDialog by remember { mutableStateOf(false) }
 
     var scale by remember(item.itemKey) { mutableFloatStateOf(1f) }
     var offset by remember(item.itemKey) { mutableStateOf(Offset.Zero) }
@@ -326,6 +331,13 @@ fun PhotoDetailScreen(
                                 testTag = "detail_edit_button",
                                 onClick = onEditImage
                             )
+                            DetailDockAction(
+                                icon = Icons.Filled.Wallpaper,
+                                label = "Wallpaper",
+                                tint = Color.White,
+                                testTag = "detail_wallpaper_button",
+                                onClick = { showWallpaperDialog = true }
+                            )
                         }
                         DetailDockAction(
                             icon = Icons.Filled.Share,
@@ -436,6 +448,36 @@ fun PhotoDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showWallpaperDialog) {
+        AlertDialog(
+            onDismissRequest = { showWallpaperDialog = false },
+            title = { Text("Set as System Wallpaper") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WallpaperTarget.entries.forEach { target ->
+                        OutlinedButton(
+                            onClick = {
+                                showWallpaperDialog = false
+                                onSetWallpaper(target)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallpaper_target_${target.name.lowercase()}")
+                        ) {
+                            Text(target.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showWallpaperDialog = false }) {
                     Text("Cancel")
                 }
             }

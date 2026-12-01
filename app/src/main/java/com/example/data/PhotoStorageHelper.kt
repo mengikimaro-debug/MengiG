@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.app.WallpaperManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -19,6 +20,7 @@ import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.model.CropAspect
 import com.example.model.DeviceStorageStats
@@ -45,6 +47,12 @@ data class SavedLocalMedia(
     val heightPx: Int,
     val sizeBytes: Long
 )
+
+enum class WallpaperTarget(val label: String) {
+    HOME("Home Screen"),
+    LOCK("Lock Screen"),
+    BOTH("Home & Lock Screen")
+}
 
 object PhotoStorageHelper {
     private const val PHOTOS_DIR = "photos"
@@ -780,6 +788,52 @@ object PhotoStorageHelper {
         val chooser = Intent.createChooser(intent, "Share via…")
         context.startActivity(chooser)
         return true
+    }
+
+    suspend fun setItemAsWallpaper(
+        context: Context,
+        item: GalleryItem,
+        target: WallpaperTarget
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (item.isVideoItem()) return@withContext false
+        val bitmap = try {
+            if (!item.contentUri.isNullOrBlank()) {
+                decodeSampledBitmapFromUri(context, Uri.parse(item.contentUri), maxEdge = 2560)
+            } else {
+                val file = getLocalPhotoFile(context, item.localFileName) ?: return@withContext false
+                decodeSampledBitmapFromUri(context, Uri.fromFile(file), maxEdge = 2560)
+            }
+        } catch (_: Exception) {
+            null
+        } ?: return@withContext false
+
+        return@withContext try {
+            val wm = WallpaperManager.getInstance(context)
+            val flags = when (target) {
+                WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
+                WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
+                WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+            }
+            wm.setBitmap(bitmap, null, true, flags)
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    fun openSystemAppSettings(context: Context): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String? {

@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
@@ -65,12 +67,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -96,6 +102,7 @@ import com.example.ui.screens.PhotosScreen
 import com.example.ui.screens.TrashScreen
 import com.example.ui.theme.PichaWinguTheme
 import com.example.viewmodel.GalleryViewModel
+import kotlinx.coroutines.launch
 
 private enum class GalleryTab {
     PHOTOS,
@@ -151,6 +158,8 @@ private fun MengiGalleryApp(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val viewModel: GalleryViewModel = viewModel(
@@ -193,13 +202,29 @@ private fun MengiGalleryApp(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var importTargetAlbum by remember { mutableStateOf("Camera") }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraCapture by remember { mutableStateOf(false) }
     var isSystemPickMode by remember { mutableStateOf(false) }
+
+    var cameraGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var notificationsGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     val availableUpdateVersion = (updateState as? AppUpdateState.UpdateAvailable)?.latestVersion
 
     LaunchedEffect(updateState, updateSettings.dismissedVersion) {
         val available = updateState as? AppUpdateState.UpdateAvailable
         if (available != null && available.latestVersion != updateSettings.dismissedVersion) {
+            AppUpdateManager.postUpdateNotification(context, available.latestVersion)
             showUpdateDialog = true
         }
     }
@@ -253,10 +278,19 @@ private fun MengiGalleryApp(
         onIntentConsumed()
     }
 
-    // Automatically re-scan MediaStore and connected Android storage folders on resume
+    // Automatically re-scan MediaStore, SAF storage folders, and OS permission state on resume
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                cameraGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+                notificationsGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
                 viewModel.refreshDeviceStorage(showToast = false)
             }
         }
@@ -325,7 +359,7 @@ private fun MengiGalleryApp(
         }
     }
 
-    // Zero-permission Camera capture
+    // Camera capture with runtime CAMERA permission
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -334,6 +368,32 @@ private fun MengiGalleryApp(
         if (success && uri != null) {
             viewModel.importMedia(listOf(uri), targetAlbum = importTargetAlbum)
         }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        cameraGranted = granted
+        val shouldLaunch = pendingCameraCapture
+        pendingCameraCapture = false
+        if (granted && shouldLaunch) {
+            val outUri = PhotoStorageHelper.createCameraOutputUri(context)
+            pendingCameraUri = outUri
+            cameraLauncher.launch(outUri)
+        } else if (granted) {
+            viewModel.showMessage("Camera permission granted.")
+        } else {
+            viewModel.showMessage("Camera permission denied. Enable it in Storage & System Permissions.")
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted
+        viewModel.showMessage(
+            if (granted) "Notifications enabled." else "Notifications permission denied."
+        )
     }
 
     LaunchedEffect(statusMessage) {
@@ -359,9 +419,18 @@ private fun MengiGalleryApp(
     }
 
     val launchCamera: () -> Unit = {
-        val outUri = PhotoStorageHelper.createCameraOutputUri(context)
-        pendingCameraUri = outUri
-        cameraLauncher.launch(outUri)
+        val hasCamera = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCamera) {
+            val outUri = PhotoStorageHelper.createCameraOutputUri(context)
+            pendingCameraUri = outUri
+            cameraLauncher.launch(outUri)
+        } else {
+            pendingCameraCapture = true
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     val handleItemOpen: (GalleryItem) -> Unit = { item ->
@@ -421,7 +490,10 @@ private fun MengiGalleryApp(
                                             handleItemOpen(item)
                                         }
                                     },
-                                    onItemLongClick = { item -> viewModel.toggleSelection(item.itemKey) },
+                                    onItemLongClick = { item ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.toggleSelection(item.itemKey)
+                                    },
                                     onClearSelection = viewModel::clearSelection,
                                     onShareSelected = {
                                         val picked = allMedia.filter { it.itemKey in selectedKeys }
@@ -603,6 +675,15 @@ private fun MengiGalleryApp(
                                     activeOverlay = GalleryOverlay.None
                                 }
                             },
+                            onSetWallpaper = { target ->
+                                coroutineScope.launch {
+                                    val ok = PhotoStorageHelper.setItemAsWallpaper(context, item, target)
+                                    viewModel.showMessage(
+                                        if (ok) "Wallpaper set (${target.label})."
+                                        else "Could not set wallpaper for this photo."
+                                    )
+                                }
+                            },
                             onRestoreFromTrash = {
                                 viewModel.restoreFromTrash(listOf(item)) {
                                     activeOverlay = GalleryOverlay.None
@@ -630,7 +711,16 @@ private fun MengiGalleryApp(
                         },
                         onToggleFavorite = { viewModel.toggleFavorite(item) },
                         onRenameAndMove = { _, _ -> },
-                        onMoveToTrash = { activeOverlay = GalleryOverlay.None }
+                        onMoveToTrash = { activeOverlay = GalleryOverlay.None },
+                        onSetWallpaper = { target ->
+                            coroutineScope.launch {
+                                val ok = PhotoStorageHelper.setItemAsWallpaper(context, item, target)
+                                viewModel.showMessage(
+                                    if (ok) "Wallpaper set (${target.label})."
+                                    else "Could not set wallpaper for this photo."
+                                )
+                            }
+                        }
                     )
                 }
 
@@ -844,6 +934,8 @@ private fun MengiGalleryApp(
             PhoneStorageSheet(
                 linkedFolders = linkedFolders,
                 storageStats = storageStats,
+                cameraGranted = cameraGranted,
+                notificationsGranted = notificationsGranted,
                 onDismiss = { showStorageSheet = false },
                 onConnectPresetFolder = { subPath ->
                     launchFolderPickerForSubPath(subPath)
@@ -851,6 +943,24 @@ private fun MengiGalleryApp(
                 onRemoveFolder = viewModel::removeLinkedFolder,
                 onRefreshNow = {
                     viewModel.refreshDeviceStorage(showToast = true)
+                },
+                onRequestCameraPermission = {
+                    if (cameraGranted) {
+                        PhotoStorageHelper.openSystemAppSettings(context)
+                    } else {
+                        pendingCameraCapture = false
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
+                onRequestNotificationPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsGranted) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        PhotoStorageHelper.openSystemAppSettings(context)
+                    }
+                },
+                onOpenSystemSettings = {
+                    PhotoStorageHelper.openSystemAppSettings(context)
                 }
             )
         }

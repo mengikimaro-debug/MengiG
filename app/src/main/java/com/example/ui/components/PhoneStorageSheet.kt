@@ -13,15 +13,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -52,10 +56,15 @@ import com.example.model.LinkedFolder
 fun PhoneStorageSheet(
     linkedFolders: List<LinkedFolder>,
     storageStats: DeviceStorageStats,
+    cameraGranted: Boolean,
+    notificationsGranted: Boolean,
     onDismiss: () -> Unit,
     onConnectPresetFolder: (subPath: String) -> Unit,
     onRemoveFolder: (treeUri: String) -> Unit,
-    onRefreshNow: () -> Unit
+    onRefreshNow: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenSystemSettings: () -> Unit
 ) {
     val linkedNamesLower = linkedFolders.map { it.displayName.lowercase() }.toSet()
 
@@ -85,11 +94,11 @@ fun PhoneStorageSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Phone Storage Auto-Sync",
+                            text = "Storage & System Permissions",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "Connected folders auto-scan photos & videos",
+                            text = "Auto-sync folders & Android OS permissions",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -125,6 +134,55 @@ fun PhoneStorageSheet(
                     )
                 }
             }
+
+            // Android System Permissions Section
+            Text(
+                text = "Android System Permissions",
+                style = MaterialTheme.typography.labelLarge
+            )
+
+            PermissionStatusRow(
+                title = "Camera Access",
+                subtitle = if (cameraGranted) "Granted for taking photos" else "Tap to allow camera permission",
+                icon = Icons.Filled.CameraAlt,
+                granted = cameraGranted,
+                testTag = "perm_camera_btn",
+                onClick = onRequestCameraPermission
+            )
+
+            PermissionStatusRow(
+                title = "Notifications",
+                subtitle = if (notificationsGranted) "Granted for update & export alerts" else "Tap to allow notifications",
+                icon = Icons.Filled.Notifications,
+                granted = notificationsGranted,
+                testTag = "perm_notifications_btn",
+                onClick = onRequestNotificationPermission
+            )
+
+            PermissionStatusRow(
+                title = "System Wallpaper Control",
+                subtitle = "Active — set Home & Lock screen wallpapers",
+                icon = Icons.Filled.Wallpaper,
+                granted = true,
+                testTag = "perm_wallpaper_status",
+                onClick = onOpenSystemSettings
+            )
+
+            OutlinedButton(
+                onClick = onOpenSystemSettings,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .testTag("open_android_system_settings_btn")
+            ) {
+                Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Android System App Settings & Defaults", modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             if (linkedFolders.isNotEmpty()) {
                 Text(
@@ -170,8 +228,6 @@ fun PhoneStorageSheet(
                     }
                 }
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Text(
                 text = "Tap a Phone Folder to Auto-Scan",
@@ -227,6 +283,57 @@ fun PhoneStorageSheet(
 }
 
 @Composable
+private fun PermissionStatusRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    granted: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (granted) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (granted) "Allowed" else "Allow",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
 private fun QuickFolderConnectButton(
     title: String,
     icon: ImageVector,
@@ -263,3 +370,4 @@ private fun QuickFolderConnectButton(
         }
     }
 }
+

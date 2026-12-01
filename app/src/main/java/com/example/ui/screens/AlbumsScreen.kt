@@ -282,7 +282,7 @@ fun AlbumsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (hasLinkedStorage) "Phone Storage Connected" else "Connect Phone Storage",
+                                    text = if (hasLinkedStorage) "Storage & Permissions (Connected)" else "Storage & System Permissions",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
