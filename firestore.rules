@@ -1,0 +1,344 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidEventCategory(cat) {
+      return cat is string && cat.size() >= 1 && cat.size() <= 40 &&
+        cat in ['Sherehe', 'Safari', 'Familia', 'Kazi', 'Asili', 'Chakula', 'Michezo', 'Mengineyo'];
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+        listVal.size() <= maxLen &&
+        (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.biometricLockEnabled is bool &&
+        (!('vaultPinHash' in data) || (data.vaultPinHash is string && data.vaultPinHash.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudPhoto(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.caption is string && data.caption.size() <= 500 &&
+        isValidEventCategory(data.eventCategory) &&
+        isValidStringList(data.peopleLabels, 15) &&
+        isValidStringList(data.keywords, 20) &&
+        data.dominantMood is string && data.dominantMood.size() <= 40 &&
+        data.imageBase64 is string && data.imageBase64.size() <= 400000 &&
+        (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 160)) &&
+        data.favorite is bool &&
+        data.inVault is bool &&
+        data.aiAnalyzed is bool &&
+        data.filterApplied is string && data.filterApplied.size() <= 40 &&
+        data.widthPx is int && data.widthPx >= 0 && data.widthPx <= 20000 &&
+        data.heightPx is int && data.heightPx >= 0 && data.heightPx <= 20000 &&
+        (!('mediaType' in data) || (data.mediaType is string && data.mediaType.size() <= 16 && data.mediaType in ['image', 'video'])) &&
+        (!('durationMs' in data) || (data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLinkedAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userId == request.auth.uid &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedTransfer(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 120 &&
+        data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.caption is string && data.caption.size() <= 500 &&
+        isValidEventCategory(data.eventCategory) &&
+        isValidStringList(data.peopleLabels, 15) &&
+        isValidStringList(data.keywords, 20) &&
+        data.imageBase64 is string && data.imageBase64.size() <= 400000 &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 20 &&
+        data.status in ['pending', 'accepted', 'dismissed'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPhotoStory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.photoIds is list && data.photoIds.size() >= 1 && data.photoIds.size() <= 20 &&
+        data.photoIds[0] is string &&
+        isValidStringList(data.slideCaptions, 20) &&
+        data.coverImageBase64 is string && data.coverImageBase64.size() <= 400000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSmartAlbum(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.subtitle is string && data.subtitle.size() <= 300 &&
+        data.albumType is string && data.albumType.size() >= 1 && data.albumType.size() <= 20 &&
+        data.albumType in ['event', 'date', 'holiday', 'gathering', 'custom'] &&
+        data.dateLabel is string && data.dateLabel.size() <= 60 &&
+        data.photoIds is list && data.photoIds.size() >= 1 && data.photoIds.size() <= 50 &&
+        data.photoIds[0] is string &&
+        data.coverPhotoId is string && data.coverPhotoId.size() <= 128 &&
+        data.aiGenerated is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'biometricLockEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'biometricLockEnabled', 'vaultPinHash', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'biometricLockEnabled', 'vaultPinHash', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- SUBCOLLECTION: /users/{userId}/photos/{photoId} ---
+      match /photos/{photoId} {
+        allow get: if isOwner(userId) && isValidId(photoId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(photoId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'caption', 'eventCategory', 'peopleLabels', 'keywords',
+            'dominantMood', 'imageBase64', 'favorite', 'inVault', 'aiAnalyzed',
+            'filterApplied', 'widthPx', 'heightPx', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'caption', 'eventCategory', 'peopleLabels', 'keywords',
+            'dominantMood', 'imageBase64', 'localFileName', 'favorite', 'inVault', 'aiAnalyzed',
+            'filterApplied', 'widthPx', 'heightPx', 'mediaType', 'durationMs', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudPhoto(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(photoId) &&
+          isValidCloudPhoto(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: AI organize or metadata/people/event edit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'caption', 'eventCategory', 'peopleLabels', 'keywords',
+              'dominantMood', 'aiAnalyzed', 'updatedAt'
+            ]) ||
+            // Action: Toggle favorite or vault privacy state
+            incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['inVault', 'updatedAt']) ||
+            // Action: Save in-app photo editor changes
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'imageBase64', 'localFileName', 'filterApplied', 'widthPx', 'heightPx', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(photoId);
+      }
+
+      // --- SUBCOLLECTION: /users/{userId}/linked_accounts/{accountId} ---
+      match /linked_accounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(accountId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(accountId) &&
+          incoming().keys().hasAll(['userId', 'label', 'email', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'label', 'email', 'createdAt', 'updatedAt']) &&
+          isValidLinkedAccount(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(accountId) &&
+          isValidLinkedAccount(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['label', 'email', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(accountId);
+      }
+
+      // --- SUBCOLLECTION: /users/{userId}/stories/{storyId} ---
+      match /stories/{storyId} {
+        allow get: if isOwner(userId) && isValidId(storyId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(storyId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'description', 'photoIds', 'slideCaptions',
+            'coverImageBase64', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'description', 'photoIds', 'slideCaptions',
+            'coverImageBase64', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPhotoStory(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(storyId) &&
+          isValidPhotoStory(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'photoIds', 'slideCaptions', 'coverImageBase64', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(storyId);
+      }
+
+      // --- SUBCOLLECTION: /users/{userId}/albums/{albumId} ---
+      match /albums/{albumId} {
+        allow get: if isOwner(userId) && isValidId(albumId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(albumId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'subtitle', 'albumType', 'dateLabel',
+            'photoIds', 'coverPhotoId', 'aiGenerated', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'subtitle', 'albumType', 'dateLabel',
+            'photoIds', 'coverPhotoId', 'aiGenerated', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidSmartAlbum(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(albumId) &&
+          isValidSmartAlbum(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subtitle', 'albumType', 'dateLabel', 'photoIds', 'coverPhotoId', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(albumId);
+      }
+    }
+
+    // --- COLLECTION: /shared_transfers/{transferId} ---
+    match /shared_transfers/{transferId} {
+      allow get: if isSignedIn() &&
+        isValidId(transferId) &&
+        (
+          existing().senderUid == request.auth.uid ||
+          (
+            request.auth.token.email_verified == true &&
+            request.auth.token.email is string &&
+            existing().recipientEmail == request.auth.token.email.lower()
+          )
+        );
+
+      allow list: if isSignedIn() &&
+        (
+          resource.data.senderUid == request.auth.uid ||
+          (
+            request.auth.token.email_verified == true &&
+            request.auth.token.email is string &&
+            resource.data.recipientEmail == request.auth.token.email.lower()
+          )
+        );
+
+      allow create: if isSignedIn() &&
+        isValidId(transferId) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().keys().hasAll([
+          'senderUid', 'senderName', 'senderEmail', 'recipientEmail',
+          'title', 'caption', 'eventCategory', 'peopleLabels', 'keywords',
+          'imageBase64', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'senderUid', 'senderName', 'senderEmail', 'recipientEmail',
+          'title', 'caption', 'eventCategory', 'peopleLabels', 'keywords',
+          'imageBase64', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSharedTransfer(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(transferId) &&
+        isValidSharedTransfer(incoming()) &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        existing().recipientEmail == request.auth.token.email.lower() &&
+        existing().status == 'pending' &&
+        incoming().status in ['accepted', 'dismissed'] &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().recipientEmail == existing().recipientEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+        isValidId(transferId) &&
+        (
+          existing().senderUid == request.auth.uid ||
+          (
+            request.auth.token.email_verified == true &&
+            request.auth.token.email is string &&
+            existing().recipientEmail == request.auth.token.email.lower()
+          )
+        );
+    }
+  }
+}

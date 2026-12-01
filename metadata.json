@@ -1,0 +1,6 @@
+{
+  "name": "Mengi G",
+  "description": "A clean, modern Android Gallery app with sidebar navigation, automatic device storage folder access, photo editor, video player, albums, and favorites.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

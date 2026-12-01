@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Mengi G</string>
+    <string name="tab_photos">Photos</string>
+    <string name="tab_albums">Albums</string>
+    <string name="nav_trash">Trash</string>
+    <string name="search_hint">Search photos or albums…</string>
+    <string name="add_media">Add</string>
+    <string name="pick_from_device">Pick Photos &amp; Videos</string>
+    <string name="take_photo">Take Photo</string>
+    <string name="connect_storage">Scan Phone Folder</string>
+    <string name="edit_photo">Edit Photo</string>
+    <string name="save_changes">Save</string>
+    <string name="save_copy">Save Copy</string>
+    <string name="share_media">Share</string>
+    <string name="appearance_title">Theme</string>
+    <string name="theme_system">System Default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_add_media">Add photos or videos</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_refresh">Refresh phone storage</string>
+</resources>
