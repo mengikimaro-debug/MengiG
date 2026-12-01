@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -120,6 +121,7 @@ fun PhotosScreen(
     onRefreshStorage: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onGrantStorageAccess: () -> Unit,
+    onOpenUpdates: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectMediaFilter: (MediaFilterType) -> Unit,
     onSetViewMode: (GalleryViewMode) -> Unit,
@@ -238,7 +240,8 @@ fun PhotosScreen(
                                 onSetViewMode = onSetViewMode,
                                 onRefreshStorage = onRefreshStorage,
                                 onConnectFolder = onGrantStorageAccess,
-                                onSetThemeMode = onSetThemeMode
+                                onSetThemeMode = onSetThemeMode,
+                                onOpenUpdates = onOpenUpdates
                             )
                         }
                     }
@@ -394,7 +397,8 @@ fun GalleryOverflowMenu(
     onSetViewMode: (GalleryViewMode) -> Unit,
     onRefreshStorage: () -> Unit,
     onConnectFolder: () -> Unit,
-    onSetThemeMode: (AppThemeMode) -> Unit
+    onSetThemeMode: (AppThemeMode) -> Unit,
+    onOpenUpdates: () -> Unit
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -464,6 +468,17 @@ fun GalleryOverflowMenu(
                 }
             )
         }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        DropdownMenuItem(
+            text = { Text("App updates") },
+            leadingIcon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onOpenUpdates()
+            }
+        )
     }
 }
 

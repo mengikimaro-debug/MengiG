@@ -96,6 +96,28 @@ class GalleryRepository(
         dao.deleteLinkedFolder(treeUri)
     }
 
+    suspend fun syncPersistedFolderPermissions() {
+        withContext(Dispatchers.IO) {
+            try {
+                val persisted = context.contentResolver.persistedUriPermissions
+                for (perm in persisted) {
+                    if (perm.isReadPermission) {
+                        val uri = perm.uri
+                        val name = PhotoStorageHelper.resolveTreeDisplayName(uri)
+                        dao.insertLinkedFolder(
+                            LinkedFolderEntity(
+                                treeUri = uri.toString(),
+                                displayName = name,
+                                addedAtMs = perm.persistedTime
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     suspend fun refreshDeviceStorage(folders: List<LinkedFolder>): Int {
         val mediaStoreItems = PhotoStorageHelper.scanMediaStore(context)
         val safItems = if (folders.isNotEmpty()) {

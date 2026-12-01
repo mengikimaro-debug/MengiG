@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,11 +79,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppUpdateManager
+import com.example.data.AppUpdateState
 import com.example.data.GalleryDatabase
 import com.example.data.GalleryRepository
 import com.example.data.PhotoStorageHelper
 import com.example.data.ThemePreferences
 import com.example.model.GalleryItem
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.PhoneStorageSheet
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.PhotoDetailScreen
@@ -154,13 +159,16 @@ private fun MengiGalleryApp(
                 val db = GalleryDatabase.getInstance(context.applicationContext)
                 GalleryViewModel(
                     repository = GalleryRepository(context.applicationContext, db.mediaDao()),
-                    themePreferences = ThemePreferences(context.applicationContext)
+                    themePreferences = ThemePreferences(context.applicationContext),
+                    appUpdateManager = AppUpdateManager(context.applicationContext)
                 )
             }
         }
     )
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val updateSettings by viewModel.updateSettings.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val allMedia by viewModel.allMedia.collectAsStateWithLifecycle()
     val trashedMedia by viewModel.trashedMedia.collectAsStateWithLifecycle()
     val filteredMedia by viewModel.filteredMedia.collectAsStateWithLifecycle()
@@ -181,9 +189,20 @@ private fun MengiGalleryApp(
     var activeOverlay by remember { mutableStateOf<GalleryOverlay>(GalleryOverlay.None) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showMoveAlbumDialog by remember { mutableStateOf(false) }
+    var showStorageSheet by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var importTargetAlbum by remember { mutableStateOf("Camera") }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isSystemPickMode by remember { mutableStateOf(false) }
+
+    val availableUpdateVersion = (updateState as? AppUpdateState.UpdateAvailable)?.latestVersion
+
+    LaunchedEffect(updateState, updateSettings.dismissedVersion) {
+        val available = updateState as? AppUpdateState.UpdateAvailable
+        if (available != null && available.latestVersion != updateSettings.dismissedVersion) {
+            showUpdateDialog = true
+        }
+    }
 
     // Process Android System intents (VIEW, SEND, SEND_MULTIPLE, GET_CONTENT, PICK)
     LaunchedEffect(incomingIntent) {
@@ -245,8 +264,8 @@ private fun MengiGalleryApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Live MediaStore ContentObserver so new photos & videos on the phone appear automatically
-    DisposableEffect(context) {
+    // Live MediaStore + linked SAF folder ContentObservers so new photos & videos appear automatically
+    DisposableEffect(context, linkedFolders) {
         val handler = Handler(Looper.getMainLooper())
         val refreshRunnable = Runnable {
             viewModel.refreshDeviceStorage(showToast = false)
@@ -268,6 +287,15 @@ private fun MengiGalleryApp(
                 true,
                 mediaObserver
             )
+            linkedFolders.forEach { folder ->
+                try {
+                    val treeUri = Uri.parse(folder.treeUri)
+                    val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                    context.contentResolver.registerContentObserver(childrenUri, true, mediaObserver)
+                } catch (_: Exception) {
+                }
+            }
         } catch (_: Exception) {
         }
         onDispose {
@@ -317,7 +345,11 @@ private fun MengiGalleryApp(
     }
 
     val launchStoragePermission: () -> Unit = {
-        folderTreeLauncher.launch(PhotoStorageHelper.getDefaultStorageInitialUri())
+        showStorageSheet = true
+    }
+
+    val launchFolderPickerForSubPath: (String) -> Unit = { subPath ->
+        folderTreeLauncher.launch(PhotoStorageHelper.getInitialUriForFolder(subPath))
     }
 
     val launchPickMedia: () -> Unit = {
@@ -378,6 +410,7 @@ private fun MengiGalleryApp(
                                     onRefreshStorage = { viewModel.refreshDeviceStorage(showToast = true) },
                                     onSetThemeMode = viewModel::setThemeMode,
                                     onGrantStorageAccess = launchStoragePermission,
+                                    onOpenUpdates = { showUpdateDialog = true },
                                     onSearchQueryChange = viewModel::updateSearchQuery,
                                     onSelectMediaFilter = viewModel::setMediaFilter,
                                     onSetViewMode = viewModel::setViewMode,
@@ -420,6 +453,7 @@ private fun MengiGalleryApp(
                                     hasLinkedStorage = linkedFolders.isNotEmpty(),
                                     storageStats = storageStats,
                                     themeMode = themeMode,
+                                    availableUpdateVersion = availableUpdateVersion,
                                     onAlbumClick = { albumName ->
                                         activeOverlay = GalleryOverlay.Album(albumName)
                                     },
@@ -432,7 +466,8 @@ private fun MengiGalleryApp(
                                     onCreateAlbum = viewModel::createAlbum,
                                     onGrantStorageAccess = launchStoragePermission,
                                     onRefreshStorage = { viewModel.refreshDeviceStorage(showToast = true) },
-                                    onSetThemeMode = viewModel::setThemeMode
+                                    onSetThemeMode = viewModel::setThemeMode,
+                                    onOpenUpdates = { showUpdateDialog = true }
                                 )
                             }
                         }
@@ -800,6 +835,42 @@ private fun MengiGalleryApp(
                 dismissButton = {
                     TextButton(onClick = { showMoveAlbumDialog = false }) {
                         Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        if (showStorageSheet) {
+            PhoneStorageSheet(
+                linkedFolders = linkedFolders,
+                storageStats = storageStats,
+                onDismiss = { showStorageSheet = false },
+                onConnectPresetFolder = { subPath ->
+                    launchFolderPickerForSubPath(subPath)
+                },
+                onRemoveFolder = viewModel::removeLinkedFolder,
+                onRefreshNow = {
+                    viewModel.refreshDeviceStorage(showToast = true)
+                }
+            )
+        }
+
+        if (showUpdateDialog) {
+            AppUpdateDialog(
+                settings = updateSettings,
+                updateState = updateState,
+                onDismiss = {
+                    val available = updateState as? AppUpdateState.UpdateAvailable
+                    if (available != null) {
+                        viewModel.dismissAvailableUpdate(available.latestVersion)
+                    }
+                    showUpdateDialog = false
+                },
+                onCheckUpdates = viewModel::checkForUpdates,
+                onToggleAutoCheck = viewModel::setAutoUpdateCheck,
+                onOpenDownloadUrl = { targetUrl ->
+                    if (!AppUpdateManager.openExternalUpdateUrl(context, targetUrl)) {
+                        viewModel.showMessage("Could not open browser for update download.")
                     }
                 }
             )

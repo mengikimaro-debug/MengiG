@@ -54,10 +54,14 @@ object PhotoStorageHelper {
     private const val MAX_SCAN_DEPTH = 8
     private const val MAX_SCANNED_ITEMS = 3000
 
-    fun getDefaultStorageInitialUri(): Uri? {
+    fun getDefaultStorageInitialUri(): Uri? = getInitialUriForFolder("DCIM")
+
+    fun getInitialUriForFolder(subPath: String): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         return try {
-            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:DCIM")
+            val clean = subPath.trim('/')
+            val docId = if (clean.isBlank()) "primary:" else "primary:$clean"
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
         } catch (_: Exception) {
             null
         }

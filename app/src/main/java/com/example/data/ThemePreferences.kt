@@ -8,7 +8,7 @@ import com.example.model.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.themeDataStore by preferencesDataStore(name = "mengi_g_preferences")
+internal val Context.themeDataStore by preferencesDataStore(name = "mengi_g_preferences")
 
 class ThemePreferences(private val context: Context) {
 

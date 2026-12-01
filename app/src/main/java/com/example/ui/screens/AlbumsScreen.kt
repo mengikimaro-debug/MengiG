@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.PhotoStorageHelper
 import com.example.model.AlbumSummary
@@ -82,6 +84,7 @@ fun AlbumsScreen(
     hasLinkedStorage: Boolean,
     storageStats: DeviceStorageStats,
     themeMode: AppThemeMode,
+    availableUpdateVersion: String? = null,
     onAlbumClick: (String) -> Unit,
     onFavoritesClick: () -> Unit,
     onVideosClick: () -> Unit,
@@ -90,6 +93,7 @@ fun AlbumsScreen(
     onGrantStorageAccess: () -> Unit,
     onRefreshStorage: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
+    onOpenUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -146,7 +150,8 @@ fun AlbumsScreen(
                         onSetViewMode = {},
                         onRefreshStorage = onRefreshStorage,
                         onConnectFolder = onGrantStorageAccess,
-                        onSetThemeMode = onSetThemeMode
+                        onSetThemeMode = onSetThemeMode,
+                        onOpenUpdates = onOpenUpdates
                     )
                 }
             }
@@ -286,6 +291,49 @@ fun AlbumsScreen(
                                     }",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenUpdates)
+                            .testTag("albums_updates_row")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SystemUpdate,
+                                contentDescription = null,
+                                tint = if (availableUpdateVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "App Updates",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (availableUpdateVersion != null) {
+                                        "Update available: $availableUpdateVersion"
+                                    } else {
+                                        "Version ${BuildConfig.VERSION_NAME} • Auto-check GitHub"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (availableUpdateVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Icon(

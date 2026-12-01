@@ -1,0 +1,200 @@
+package com.example.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class UpdateSettings(
+    val githubRepo: String = "",
+    val autoCheckEnabled: Boolean = true,
+    val lastCheckedAtMs: Long = 0L,
+    val dismissedVersion: String = ""
+)
+
+sealed interface AppUpdateState {
+    data object Idle : AppUpdateState
+    data object NeedsRepoConfig : AppUpdateState
+    data object Checking : AppUpdateState
+    data class UpToDate(val currentVersion: String, val checkedAtMs: Long) : AppUpdateState
+    data class UpdateAvailable(
+        val latestVersion: String,
+        val releaseTitle: String,
+        val releaseNotes: String,
+        val releasePageUrl: String,
+        val apkDownloadUrl: String?
+    ) : AppUpdateState
+    data class Error(val message: String) : AppUpdateState
+}
+
+class AppUpdateManager(private val context: Context) {
+
+    private val repoKey = stringPreferencesKey("update_github_repo")
+    private val autoCheckKey = booleanPreferencesKey("update_auto_check")
+    private val lastCheckedKey = longPreferencesKey("update_last_checked_ms")
+    private val dismissedVersionKey = stringPreferencesKey("update_dismissed_version")
+
+    val settingsFlow: Flow<UpdateSettings> = context.themeDataStore.data.map { prefs ->
+        UpdateSettings(
+            githubRepo = prefs[repoKey].orEmpty(),
+            autoCheckEnabled = prefs[autoCheckKey] ?: true,
+            lastCheckedAtMs = prefs[lastCheckedKey] ?: 0L,
+            dismissedVersion = prefs[dismissedVersionKey].orEmpty()
+        )
+    }
+
+    suspend fun saveRepo(rawInput: String): String {
+        val normalized = normalizeGitHubRepo(rawInput).orEmpty()
+        context.themeDataStore.edit { prefs ->
+            prefs[repoKey] = normalized
+        }
+        return normalized
+    }
+
+    suspend fun setAutoCheckEnabled(enabled: Boolean) {
+        context.themeDataStore.edit { prefs ->
+            prefs[autoCheckKey] = enabled
+        }
+    }
+
+    suspend fun setDismissedVersion(version: String) {
+        context.themeDataStore.edit { prefs ->
+            prefs[dismissedVersionKey] = version
+        }
+    }
+
+    suspend fun checkLatestRelease(
+        rawRepo: String,
+        currentVersion: String
+    ): AppUpdateState = withContext(Dispatchers.IO) {
+        val repo = normalizeGitHubRepo(rawRepo)
+            ?: return@withContext AppUpdateState.NeedsRepoConfig
+
+        val endpoint = "https://api.github.com/repos/$repo/releases/latest"
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "MengiG-Android/$currentVersion")
+            }
+
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                return@withContext AppUpdateState.Error(
+                    "No published GitHub releases found yet for \"$repo\"."
+                )
+            }
+            if (code !in 200..299) {
+                return@withContext AppUpdateState.Error(
+                    "Could not check updates (HTTP $code)."
+                )
+            }
+
+            val bodyText = connection.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(bodyText)
+            val tagName = json.optString("tag_name").trim()
+            val releaseTitle = json.optString("name").ifBlank { tagName }
+            val releaseNotes = json.optString("body").ifBlank { "Bug fixes and improvements." }
+            val htmlUrl = json.optString("html_url").trim()
+
+            var apkUrl: String? = null
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name").lowercase()
+                    val downloadUrl = asset.optString("browser_download_url").trim()
+                    if (name.endsWith(".apk") && downloadUrl.isNotBlank()) {
+                        // Prefer release APK over debug APK when both exist
+                        if (apkUrl == null || name.contains("release")) {
+                            apkUrl = downloadUrl
+                        }
+                    }
+                }
+            }
+
+            val now = System.currentTimeMillis()
+            context.themeDataStore.edit { prefs ->
+                prefs[lastCheckedKey] = now
+            }
+
+            if (tagName.isNotBlank() && compareSemVer(tagName, currentVersion) > 0) {
+                AppUpdateState.UpdateAvailable(
+                    latestVersion = tagName,
+                    releaseTitle = releaseTitle,
+                    releaseNotes = releaseNotes,
+                    releasePageUrl = htmlUrl,
+                    apkDownloadUrl = apkUrl
+                )
+            } else {
+                AppUpdateState.UpToDate(
+                    currentVersion = currentVersion,
+                    checkedAtMs = now
+                )
+            }
+        } catch (e: Exception) {
+            AppUpdateState.Error(e.localizedMessage ?: "Network error while checking updates.")
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    companion object {
+        fun normalizeGitHubRepo(raw: String): String? {
+            val trimmed = raw.trim()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .removePrefix("github.com/")
+                .removeSuffix(".git")
+                .trim('/')
+            val parts = trimmed.split('/').filter { it.isNotBlank() }
+            if (parts.size < 2) return null
+            return "${parts[0]}/${parts[1]}"
+        }
+
+        fun compareSemVer(candidateRaw: String, currentRaw: String): Int {
+            val a = parseVersionParts(candidateRaw)
+            val b = parseVersionParts(currentRaw)
+            val maxLen = maxOf(a.size, b.size)
+            for (i in 0 until maxLen) {
+                val av = a.getOrElse(i) { 0 }
+                val bv = b.getOrElse(i) { 0 }
+                if (av != bv) return av.compareTo(bv)
+            }
+            return 0
+        }
+
+        private fun parseVersionParts(raw: String): List<Int> {
+            val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+                .substringBefore('-')
+                .substringBefore('+')
+            return cleaned.split('.').mapNotNull { it.toIntOrNull() }
+        }
+
+        fun openExternalUpdateUrl(context: Context, url: String): Boolean {
+            if (url.isBlank()) return false
+            return try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+}

@@ -4,9 +4,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.AppUpdateManager
+import com.example.data.AppUpdateState
 import com.example.data.GalleryRepository
 import com.example.data.PhotoStorageHelper
 import com.example.data.ThemePreferences
+import com.example.data.UpdateSettings
 import com.example.model.AlbumSummary
 import com.example.model.AppThemeMode
 import com.example.model.DeviceStorageStats
@@ -24,16 +28,24 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class GalleryViewModel(
     private val repository: GalleryRepository,
-    private val themePreferences: ThemePreferences
+    private val themePreferences: ThemePreferences,
+    private val appUpdateManager: AppUpdateManager
 ) : ViewModel() {
 
     val themeMode: StateFlow<AppThemeMode> = themePreferences.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AppThemeMode.SYSTEM)
+
+    val updateSettings: StateFlow<UpdateSettings> = appUpdateManager.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UpdateSettings())
+
+    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
 
     val allMedia: StateFlow<List<GalleryItem>> = repository.allMedia
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -70,6 +82,23 @@ class GalleryViewModel(
 
     init {
         refreshStorageStats()
+        viewModelScope.launch {
+            repository.syncPersistedFolderPermissions()
+        }
+        viewModelScope.launch {
+            val currentSettings = appUpdateManager.settingsFlow.first()
+            val sixHoursMs = 6 * 60 * 60 * 1000L
+            val shouldAutoCheck = currentSettings.autoCheckEnabled &&
+                currentSettings.githubRepo.isNotBlank() &&
+                (System.currentTimeMillis() - currentSettings.lastCheckedAtMs) > sixHoursMs
+            if (shouldAutoCheck) {
+                _updateState.value = AppUpdateState.Checking
+                _updateState.value = appUpdateManager.checkLatestRelease(
+                    rawRepo = currentSettings.githubRepo,
+                    currentVersion = BuildConfig.VERSION_NAME
+                )
+            }
+        }
         // Automatically re-scan linked Android storage folders whenever the list changes
         viewModelScope.launch {
             repository.linkedFolders.collectLatest { folders ->
@@ -153,6 +182,33 @@ class GalleryViewModel(
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             themePreferences.setThemeMode(mode)
+        }
+    }
+
+    fun setAutoUpdateCheck(enabled: Boolean) {
+        viewModelScope.launch {
+            appUpdateManager.setAutoCheckEnabled(enabled)
+        }
+    }
+
+    fun checkForUpdates(rawRepoInput: String) {
+        viewModelScope.launch {
+            val savedRepo = appUpdateManager.saveRepo(rawRepoInput)
+            if (savedRepo.isBlank()) {
+                _updateState.value = AppUpdateState.NeedsRepoConfig
+                return@launch
+            }
+            _updateState.value = AppUpdateState.Checking
+            _updateState.value = appUpdateManager.checkLatestRelease(
+                rawRepo = savedRepo,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+        }
+    }
+
+    fun dismissAvailableUpdate(version: String) {
+        viewModelScope.launch {
+            appUpdateManager.setDismissedVersion(version)
         }
     }
 
