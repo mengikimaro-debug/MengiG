@@ -42,13 +42,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.AppUpdateState
+import com.example.data.PhotoStorageHelper
 import com.example.data.UpdateSettings
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun AppUpdateDialog(
     settings: UpdateSettings,
     updateState: AppUpdateState,
     onDismiss: () -> Unit,
+    onSkipVersion: (String) -> Unit,
     onCheckUpdates: (repoInput: String) -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onOpenDownloadUrl: (String) -> Unit
@@ -82,7 +87,7 @@ fun AppUpdateDialog(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Installed: Mengi G v${BuildConfig.VERSION_NAME}",
+                            text = "Installed: Mengi G v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
@@ -90,6 +95,17 @@ fun AppUpdateDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (settings.lastCheckedAtMs > 0L) {
+                            val formattedCheck = remember(settings.lastCheckedAtMs) {
+                                SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US)
+                                    .format(Date(settings.lastCheckedAtMs))
+                            }
+                            Text(
+                                text = "Last checked: $formattedCheck",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -189,6 +205,21 @@ fun AppUpdateDialog(
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
+                                val metaParts = buildList {
+                                    if (updateState.apkSizeBytes > 0L) {
+                                        add("APK ${PhotoStorageHelper.formatBytes(updateState.apkSizeBytes)}")
+                                    }
+                                    if (updateState.publishedAt.isNotBlank()) {
+                                        add("Released ${updateState.publishedAt}")
+                                    }
+                                }
+                                if (metaParts.isNotEmpty()) {
+                                    Text(
+                                        text = metaParts.joinToString(" • "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
                                 Text(
                                     text = updateState.releaseNotes,
                                     style = MaterialTheme.typography.bodySmall,
@@ -225,6 +256,12 @@ fun AppUpdateDialog(
                                     ) {
                                         Text("View Release Notes")
                                     }
+                                }
+                                TextButton(
+                                    onClick = { onSkipVersion(updateState.latestVersion) },
+                                    modifier = Modifier.align(Alignment.End)
+                                ) {
+                                    Text("Skip This Version")
                                 }
                             }
                         }

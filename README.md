@@ -10,6 +10,8 @@ A clean, modern Android Gallery built with Kotlin and Jetpack Compose.
 - **In-App Video Player & Zoom Viewer**: Pinch-to-zoom photos and play videos directly inside the app.
 - **Trash Without Auto-Delete Limit**: Deleted items move to Trash first and stay there until you restore or permanently delete them.
 - **Light, Dark & System Themes**: Follows Android System Default with manual Light and Dark overrides.
+- **Android 15 Material You Icon & System Authority**: Adaptive + monochrome themed launcher icon, System Wallpaper setter (Home/Lock/Both), Camera, and Update Notifications.
+- **Automatic GitHub Releases Upgrade System**: Checks GitHub Releases automatically, displays APK size and release notes, notifies on new versions, and launches APK installation.
 
 ## Releasing on GitHub
 
@@ -17,8 +19,8 @@ A clean, modern Android Gallery built with Kotlin and Jetpack Compose.
 2. **Create a Release**:
    - **Option A (Tag Push)**:
      ```bash
-     git tag v1.0.0
-     git push origin v1.0.0
+     git tag v1.1.0
+     git push origin v1.1.0
      ```
    - **Option B (GitHub UI)**: Open your repository on GitHub → **Actions** → **Release Mengi G on GitHub** → **Run workflow**.
 3. GitHub Actions (`.github/workflows/release.yml`) will automatically build `MengiG-debug.apk` and publish it under **Releases** on GitHub.

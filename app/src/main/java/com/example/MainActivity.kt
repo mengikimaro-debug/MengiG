@@ -969,11 +969,9 @@ private fun MengiGalleryApp(
             AppUpdateDialog(
                 settings = updateSettings,
                 updateState = updateState,
-                onDismiss = {
-                    val available = updateState as? AppUpdateState.UpdateAvailable
-                    if (available != null) {
-                        viewModel.dismissAvailableUpdate(available.latestVersion)
-                    }
+                onDismiss = { showUpdateDialog = false },
+                onSkipVersion = { version ->
+                    viewModel.dismissAvailableUpdate(version)
                     showUpdateDialog = false
                 },
                 onCheckUpdates = viewModel::checkForUpdates,

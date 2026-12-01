@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -42,7 +43,9 @@ sealed interface AppUpdateState {
         val releaseTitle: String,
         val releaseNotes: String,
         val releasePageUrl: String,
-        val apkDownloadUrl: String?
+        val apkDownloadUrl: String?,
+        val apkSizeBytes: Long = 0L,
+        val publishedAt: String = ""
     ) : AppUpdateState
     data class Error(val message: String) : AppUpdateState
 }
@@ -90,47 +93,32 @@ class AppUpdateManager(private val context: Context) {
         val repo = normalizeGitHubRepo(rawRepo)
             ?: return@withContext AppUpdateState.NeedsRepoConfig
 
-        val endpoint = "https://api.github.com/repos/$repo/releases/latest"
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "MengiG-Android/$currentVersion")
-            }
-
-            val code = connection.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext AppUpdateState.Error(
+        return@withContext try {
+            val releaseJson = fetchReleaseJson("https://api.github.com/repos/$repo/releases/latest", currentVersion)
+                ?: fetchLatestFromList("https://api.github.com/repos/$repo/releases?per_page=1", currentVersion)
+                ?: return@withContext AppUpdateState.Error(
                     "No published GitHub releases found yet for \"$repo\"."
                 )
-            }
-            if (code !in 200..299) {
-                return@withContext AppUpdateState.Error(
-                    "Could not check updates (HTTP $code)."
-                )
-            }
 
-            val bodyText = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(bodyText)
-            val tagName = json.optString("tag_name").trim()
-            val releaseTitle = json.optString("name").ifBlank { tagName }
-            val releaseNotes = json.optString("body").ifBlank { "Bug fixes and improvements." }
-            val htmlUrl = json.optString("html_url").trim()
+            val tagName = releaseJson.optString("tag_name").trim()
+            val releaseTitle = releaseJson.optString("name").ifBlank { tagName }
+            val releaseNotes = releaseJson.optString("body").ifBlank { "Bug fixes and improvements." }
+            val htmlUrl = releaseJson.optString("html_url").trim()
+            val publishedAt = releaseJson.optString("published_at").substringBefore('T')
 
             var apkUrl: String? = null
-            val assets = json.optJSONArray("assets")
+            var apkSize = 0L
+            val assets = releaseJson.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name").lowercase()
                     val downloadUrl = asset.optString("browser_download_url").trim()
+                    val size = asset.optLong("size", 0L)
                     if (name.endsWith(".apk") && downloadUrl.isNotBlank()) {
-                        // Prefer release APK over debug APK when both exist
                         if (apkUrl == null || name.contains("release")) {
                             apkUrl = downloadUrl
+                            apkSize = size
                         }
                     }
                 }
@@ -147,7 +135,9 @@ class AppUpdateManager(private val context: Context) {
                     releaseTitle = releaseTitle,
                     releaseNotes = releaseNotes,
                     releasePageUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl
+                    apkDownloadUrl = apkUrl,
+                    apkSizeBytes = apkSize,
+                    publishedAt = publishedAt
                 )
             } else {
                 AppUpdateState.UpToDate(
@@ -155,8 +145,49 @@ class AppUpdateManager(private val context: Context) {
                     checkedAtMs = now
                 )
             }
+        } catch (e: HttpStatusException) {
+            AppUpdateState.Error("Could not check updates (HTTP ${e.code}).")
         } catch (e: Exception) {
             AppUpdateState.Error(e.localizedMessage ?: "Network error while checking updates.")
+        }
+    }
+
+    private class HttpStatusException(val code: Int) : Exception()
+
+    private fun fetchReleaseJson(endpoint: String, currentVersion: String): JSONObject? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "MengiG-Android/$currentVersion")
+            }
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) return null
+            if (code !in 200..299) throw HttpStatusException(code)
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun fetchLatestFromList(endpoint: String, currentVersion: String): JSONObject? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "MengiG-Android/$currentVersion")
+            }
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) return null
+            if (code !in 200..299) throw HttpStatusException(code)
+            val arr = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+            if (arr.length() > 0) arr.optJSONObject(0) else null
         } finally {
             connection?.disconnect()
         }
